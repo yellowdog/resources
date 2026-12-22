@@ -48,7 +48,8 @@ prepare () {
 
 package_installed () {
   if command -v dpkg-query > /dev/null; then
-    [[ $(dpkg-query -W -f='${Status}' yellowdog-agent 2> /dev/null) == "install ok installed" ]]
+    # The deb was named yellowdog-agent before Agent 20.7.0
+    [[ $(dpkg-query -W -f='${Status}' yd-agent yellowdog-agent 2> /dev/null) == *"install ok installed"* ]]
   else
     rpm -q yd-agent > /dev/null
   fi
