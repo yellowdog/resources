@@ -7,12 +7,27 @@
 set -euo pipefail
 declare -F yd_log > /dev/null ||
   yd_log () { echo -e "*** YD" "$(date -u "+%Y-%m-%d_%H%M%S_UTC"):" "$@"; }
+declare -F yd_restart_agent > /dev/null || yd_restart_agent () {
+  if command -v rc-service > /dev/null; then
+    # OpenRC starts the Agent after user data, so waiting for it here would
+    # hold up the user data it is waiting for. OpenRC refuses a restart while
+    # another is under way, so each waits its turn
+    nohup flock /run/yd-agent-restart.lock rc-service yd-agent restart \
+      >> /var/log/yd-agent-install.log 2>&1 &
+  else
+    systemctl restart --no-block yd-agent.service
+  fi
+}
 
 YD_AGENT_HOME="/opt/yellowdog/agent"
 getent group docker > /dev/null ||
   { yd_log "No 'docker' group: install Docker first ... aborting"; exit 1; }
 yd_log "Adding yd-agent to the 'docker' group"
-usermod -aG docker yd-agent
+if command -v usermod > /dev/null; then
+  usermod -aG docker yd-agent
+else
+  addgroup yd-agent docker
+fi
 
 YD_DOCKER_RUN="$YD_AGENT_HOME/bin/docker-run.sh"
 yd_log "Writing $YD_DOCKER_RUN"
@@ -72,4 +87,4 @@ if ! grep -q '^  - name: "docker"$' "$YD_AGENT_CONFIG"; then
     "$YD_AGENT_CONFIG"
 fi
 # Also needed for the Agent to pick up its new group membership
-systemctl restart --no-block yd-agent.service
+yd_restart_agent

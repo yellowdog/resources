@@ -41,10 +41,19 @@ for DOCKER_OS in $(sed -n 's/^ID=//p' /etc/os-release | tr -d '"') \
       yd_log "Installing Docker (docker)"
       zypper --non-interactive install docker
       break ;;
+    alpine)
+      yd_log "Installing Docker (docker)"
+      apk add docker
+      break ;;
   esac
 done
 command -v docker > /dev/null ||
   { yd_log "Cannot install Docker on distro '$DOCKER_OS' ... aborting"; exit 1; }
 
-systemctl enable --now docker.service
+if command -v rc-service > /dev/null; then
+  rc-update add docker default
+  rc-service docker start
+else
+  systemctl enable --now docker.service
+fi
 yd_log "Docker installed: $(docker --version)"

@@ -18,6 +18,13 @@ check () { local desc=$1; shift; if "$@"; then pass "$desc"; else fail "$desc"; 
 # package's postinst and this test expect to find. Entries are
 # command:apt-package:dnf-package:zypper-package
 prepare () {
+  if command -v apk > /dev/null; then
+    apk add --quiet curl openrc
+    # Nothing is booted in a container: record the calls instead
+    printf '#!/bin/sh\necho "$*" >> %s\n' "$SYSTEMCTL_LOG" > /usr/local/bin/rc-service
+    chmod 755 /usr/local/bin/rc-service
+    return
+  fi
   local entry cmd apt dnf zypper apt_pkgs=(ca-certificates) dnf_pkgs=() zypper_pkgs=()
   for entry in curl:curl:curl:curl hostname:hostname:hostname:hostname \
       awk:gawk:gawk:gawk useradd:passwd:shadow-utils:shadow \
@@ -47,7 +54,9 @@ prepare () {
 }
 
 package_installed () {
-  if command -v dpkg-query > /dev/null; then
+  if command -v apk > /dev/null; then
+    apk info --installed yd-agent > /dev/null
+  elif command -v dpkg-query > /dev/null; then
     # The deb was named yellowdog-agent before Agent 20.7.0
     [[ $(dpkg-query -W -f='${Status}' yd-agent yellowdog-agent 2> /dev/null) == *"install ok installed"* ]]
   else
@@ -106,7 +115,7 @@ run_installer () {
   fi
   check "$desc: package installed" package_installed
   check "$desc: service restart requested" \
-    grep -qx "restart --no-block yd-agent.service" "$SYSTEMCTL_LOG"
+    grep -Eqx "restart --no-block yd-agent.service|yd-agent restart" "$SYSTEMCTL_LOG"
 }
 
 echo "::group::Preparing $(sed -n 's/^PRETTY_NAME=//p' /etc/os-release) on $(uname -m)"

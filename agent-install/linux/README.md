@@ -4,7 +4,7 @@
 
 The [yd-agent-installer.sh](yd-agent-installer.sh) script can be used to install and configure the YellowDog Agent and its dependencies, on Linux.
 
-The script is designed to work with recent Linux distributions based on **Debian**, **Red Hat**, and **SUSE**. The following specific distributions have been tested, using AWS instances, on both `amd64` and `arm64`:
+The script is designed to work with recent Linux distributions based on **Debian**, **Red Hat**, and **SUSE**, and with **Alpine Linux** 3.23 or later (see [below](#alpine-linux)). The following specific distributions have been tested, using AWS instances, on both `amd64` and `arm64`:
 
 - AlmaLinux 9.8
 - AlmaLinux 10.2
@@ -27,7 +27,7 @@ The script is designed to work with recent Linux distributions based on **Debian
 
 ## Installation Process
 
-The script downloads the latest installation package from YellowDog's Nexus software repository. Installation packages are available in `.deb` and `.rpm` forms for different Linux variants and architectures. The appropriate installer for the platform on which the script is run will be selected and downloaded.
+The script downloads the latest installation package from YellowDog's Nexus software repository. Installation packages are available in `.deb`, `.rpm` and `.apk` forms for different Linux variants and architectures. The appropriate installer for the platform on which the script is run will be selected and downloaded.
 
 The installation package contains the YellowDog Agent JAR file and a self-contained Java Runtime Environment (JRE).
 
@@ -37,7 +37,7 @@ The installation process performs the following actions:
 
 1. Creates a new user and group `yd-agent` with home directory `/opt/yellowdog/agent`, and a data directory at `/var/opt/yellowdog/agent/data`. The installer unpacks the `agent.jar` file and the JRE into the Agent's home directory.
 2. Creates the Agent's configuration file (`application.yaml`) and its startup script, in the Agent's home directory.
-3. Configures the Agent as a `systemd` service and starts the `yd-agent` service.
+3. Configures the Agent as a `systemd` service, or an OpenRC service on Alpine Linux, and starts the `yd-agent` service.
 
 Output from the package installation and the service restart is recorded in `/var/log/yd-agent-install.log`. The script's own progress messages go to its standard output, prefixed with `*** YD`; if the script is supplied as instance user data these are captured in the instance's cloud-init output log. If a step fails, the script prints the last lines of the install log and stops.
 
@@ -47,13 +47,36 @@ The script must be run as root (`bash yd-agent-installer.sh`). It:
 
 1. Checks its settings (see below) before changing anything.
 2. Detects the distribution from `ID` in `/etc/os-release`, falling back to the first recognised entry in `ID_LIKE` for derivative distributions (e.g., Oracle Linux is treated as `fedora`), and the architecture (`amd64` or `arm64`). It stops if either is not supported.
-3. Finds the highest Agent version available in YellowDog's Nexus repository, then downloads and installs that `.deb` or `.rpm` package. Downloads are retried, since user data runs while the network may still be starting.
+3. Finds the highest Agent version available in YellowDog's Nexus repository, then downloads and installs that `.deb`, `.rpm` or `.apk` package. Downloads are retried, since user data runs while the network may still be starting.
 4. Saves any existing `application.yaml` as `application.yaml.backup.<timestamp>`, then writes a new one. Any hand edits to the file are replaced, but they are kept in the backup.
 5. Restarts the `yd-agent` service, without waiting for it to finish starting.
 
 The script can be re-run at any time, e.g., to upgrade the Agent in place.
 
 It requires `bash`, `curl` (7.52 or later), `systemd` and GNU coreutils, all of which are present on the distributions listed above.
+
+### Alpine Linux
+
+Alpine Linux uses OpenRC instead of `systemd`, and does not include `bash` or `curl`, so install those before running the script:
+
+```shell
+apk add bash curl
+```
+
+For the same reason, the script cannot be used as user data directly. Instead, download and run it from user data that starts with `#!/bin/sh`:
+
+```shell
+#!/bin/sh
+
+set -eu
+
+apk add bash curl
+curl -fLsS -o /root/yd-agent-installer.sh \
+  https://raw.githubusercontent.com/yellowdog/resources/refs/heads/main/agent-install/linux/yd-agent-installer.sh
+bash /root/yd-agent-installer.sh
+```
+
+Use one of Alpine's cloud-init images. OpenRC starts the Agent once the user data finishes, or a minute after the script does if that is sooner, so run the script after anything the Agent needs.
 
 The Agent's home directory is always `/opt/yellowdog/agent`: it is set by the Agent package and cannot be changed.
 
@@ -231,11 +254,11 @@ The [userdata](userdata) directory contains optional scripts that add commonly n
 | Script                                                       | What it does                                                                                                                                                                                                                                                                     |
 |--------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | [add-task-type.sh](userdata/add-task-type.sh)                | Adds a Task Type to `application.yaml`, unless one of the same name exists, and restarts the Agent. Set `YD_TASK_TYPE_NAME` and `YD_TASK_TYPE_RUN` (by default, `python` and `python3`).                                                                                       |
-| [install-docker.sh](userdata/install-docker.sh)              | Installs, enables and starts Docker: the distribution's `docker.io` package on Ubuntu and Debian, `docker` on Amazon Linux and SUSE, and `docker-ce` from Docker's own repository on Red Hat-based distributions. On Ubuntu and Debian it also disables `unattended-upgrades` (see below). |
+| [install-docker.sh](userdata/install-docker.sh)              | Installs, enables and starts Docker: the distribution's `docker.io` package on Ubuntu and Debian, `docker` on Amazon Linux, SUSE and Alpine Linux, and `docker-ce` from Docker's own repository on Red Hat-based distributions. On Ubuntu and Debian it also disables `unattended-upgrades` (see below). |
 | [add-docker-task-type.sh](userdata/add-docker-task-type.sh)  | Adds a `docker` Task Type that runs each Task in its own container (see below), adds `yd-agent` to the `docker` group, and restarts the Agent. Run it after `install-docker.sh`.                                                                                              |
 | [add-rclone-s3.sh](userdata/add-rclone-s3.sh)                | Adds an Amazon S3 remote to the rclone configuration used by the Agent's data client (see below).                                                                                                                                                                              |
 
-The scripts are tested automatically, after the installer, on Ubuntu 24.04, Debian 12, AlmaLinux 9, Rocky Linux 10, Amazon Linux 2023 and SLES 15 SP7, on both `amd64` and `arm64`.
+The scripts are tested automatically, after the installer, on Ubuntu 24.04, Debian 12, AlmaLinux 9, Rocky Linux 10, Amazon Linux 2023, SLES 15 SP7 and Alpine Linux 3.23, on both `amd64` and `arm64`.
 
 ### Using the Scripts as User Data
 
