@@ -28,7 +28,8 @@ run_script () {
   fi
 }
 
-called () { grep -qx -- "$1" "$SYSTEMCTL_LOG"; }
+called () { grep -Eqx -- "$1" "$SYSTEMCTL_LOG"; }
+agent_restarted () { called "restart --no-block yd-agent.service|yd-agent restart"; }
 task_type_count () { grep -c "^  - name: \"$1\"\$" "$CONFIG" || true; }
 # The YAML lines that define Task Type $1
 task_type () { grep -A1 "^  - name: \"$1\"\$" "$CONFIG"; }
@@ -43,14 +44,14 @@ run_script add-task-type.sh YD_TASK_TYPE_NAME=python YD_TASK_TYPE_RUN=python3
 check "add-task-type.sh: Task Type added" \
   same_text "$(task_type python)" $'  - name: "python"\n    run: "python3"'
 check "add-task-type.sh: existing Task Types kept" test "$(task_type_count bash)" -eq 1
-check "add-task-type.sh: Agent restarted" called "restart --no-block yd-agent.service"
+check "add-task-type.sh: Agent restarted" agent_restarted
 run_script add-task-type.sh YD_TASK_TYPE_NAME=python YD_TASK_TYPE_RUN=python3
 check "add-task-type.sh re-run: not duplicated" test "$(task_type_count python)" -eq 1
 check "add-task-type.sh re-run: Agent not restarted" test ! -s "$SYSTEMCTL_LOG"
 
 run_script install-docker.sh
 check "install-docker.sh: docker command works" docker --version
-check "install-docker.sh: service enabled and started" called "enable --now docker.service"
+check "install-docker.sh: service enabled and started" called "enable --now docker.service|docker start"
 if command -v apt-get > /dev/null; then
   check "install-docker.sh: unattended-upgrades disabled" \
     called "disable --now unattended-upgrades.service"
@@ -65,14 +66,14 @@ check "add-docker-task-type.sh: wrapper owned by yd-agent, mode 500" \
 check "add-docker-task-type.sh: wrapper is valid Bash" bash -n "$WRAPPER"
 check "add-docker-task-type.sh: Task Type added" \
   same_text "$(task_type docker)" $'  - name: "docker"\n    run: "'"$WRAPPER"'"'
-check "add-docker-task-type.sh: Agent restarted" called "restart --no-block yd-agent.service"
+check "add-docker-task-type.sh: Agent restarted" agent_restarted
 run_script add-docker-task-type.sh
 check "add-docker-task-type.sh re-run: not duplicated" test "$(task_type_count docker)" -eq 1
 
 RCLONE_CONF="$AGENT_HOME/.config/rclone/rclone.conf"
 # Sorted, since rclone writes a remote's settings in no fixed order
 rclone_remote () {
-  runuser -u yd-agent -- "$AGENT_HOME/bin/rclone" config show "$1" 2> /dev/null |
+  su -s /bin/sh yd-agent -c "$AGENT_HOME/bin/rclone config show $1" 2> /dev/null |
     LC_ALL=C sort
 }
 sorted () { LC_ALL=C sort <<< "$1"; }

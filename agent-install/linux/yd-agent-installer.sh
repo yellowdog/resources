@@ -21,6 +21,18 @@ yd_run () {
   yd_log "Command failed: $*"; yd_log "Last 20 lines of $YD_INSTALL_LOG:"
   tail -n 20 "$YD_INSTALL_LOG" >&2; return 1
 }
+# Without waiting. Later user data fragments use this too
+yd_restart_agent () {
+  if command -v rc-service > /dev/null; then
+    # OpenRC starts the Agent after user data, so waiting for it here would
+    # hold up the user data it is waiting for. OpenRC refuses a restart while
+    # another is under way, so each waits its turn
+    nohup flock /run/yd-agent-restart.lock rc-service yd-agent restart \
+      >> /var/log/yd-agent-install.log 2>&1 &
+  else
+    systemctl restart --no-block yd-agent.service
+  fi
+}
 
 yd_log "Starting YellowDog Agent Setup"
 [[ $EUID -eq 0 ]] || yd_die "Please run as root"
@@ -32,6 +44,7 @@ yd_package_type () {
   case $1 in
     ubuntu | debian) echo "deb" ;;
     almalinux | centos | rhel | amzn | fedora | sles | suse | rocky) echo "rpm" ;;
+    alpine) echo "apk" ;;
   esac
 }
 # 'ID', else the first recognised 'ID_LIKE' entry (Oracle Linux -> fedora).
@@ -92,6 +105,13 @@ yd_log "Installing Agent package"
 if [[ $PACKAGE == "deb" ]]; then
   export DEBIAN_FRONTEND=noninteractive
   yd_run apt-get install -y -o DPkg::Lock::Timeout=-1 "$PACKAGE_FILE"
+elif [[ $PACKAGE == "apk" ]]; then
+  # apk only installs packages signed with a key it trusts
+  "${YD_CURL[@]}" -o /etc/apk/keys/yellowdog.rsa.pub \
+    "$NEXUS_URL/repository/raw-public/keys/yellowdog.rsa.pub" ||
+    yd_die "Agent package signing key download failed"
+  # Passes on YD_AGENT_METADATA_PROVIDERS, which apk otherwise hides
+  yd_run apk add --preserve-env "$PACKAGE_FILE"
 else
   # Plain 'rpm -U' fails when the same version is already installed
   yd_run rpm -U --replacepkgs "$PACKAGE_FILE"
@@ -144,5 +164,5 @@ EOM
 fi
 
 yd_log "(Re-)starting Agent service (yd-agent)"
-yd_run systemctl restart --no-block yd-agent.service
+yd_run yd_restart_agent
 yd_log "YellowDog Agent installation complete"

@@ -48,6 +48,7 @@ jobs:
           - { name: rocky-10, image: "rockylinux/rockylinux:10" }
           - { name: amazonlinux-2023, image: "amazonlinux:2023" }
           - { name: sles-15.7, image: "registry.suse.com/bci/bci-base:15.7" }
+          - { name: alpine-3.23, image: "alpine:3.23" }
     steps:
       - uses: actions/checkout@v5
       # The container runs as root, which the installer requires. The userdata
@@ -55,7 +56,7 @@ jobs:
       - name: Install and check the Agent, then the userdata scripts
         run: >-
           docker run --rm -v "$PWD:/repo:ro" "${{ matrix.distro.image }}"
-          bash -c 'bash /repo/.github/tests/linux-test.sh && bash /repo/.github/tests/userdata-test.sh'
+          sh -c '{ command -v bash || apk add bash; } && bash /repo/.github/tests/linux-test.sh && bash /repo/.github/tests/userdata-test.sh'
 
   windows:
     runs-on: ${{ matrix.os }}
